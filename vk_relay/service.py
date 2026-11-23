@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import unquote_plus, urlsplit
 
 from .delivery import Delivery
+from .http_client import VkHttpError
 from .messages import extract_messages, message_number, parse_payload, request_peer, source_link
 from .session import compact_session
 from .memory import MemoryStore
@@ -22,6 +23,7 @@ LOGGER = logging.getLogger(__name__)
 WRITE_METHOD = re.compile(r"(?:messages\.(?:send|edit|delete|restore|addChatUser|removeChatUser|createChat)|"
                           r"wall\.(?:post|edit|delete)|act=(?:a_send|send|a_edit|a_delete))", re.I)
 HISTORY_METHOD = re.compile(r"messages\.(?:getHistory|getByConversationMessageId|getById)(?:\b|\()", re.I)
+HTTP_OUTAGE_NOTICE_SECONDS = 60
 
 
 @dataclass(frozen=True)
@@ -138,6 +140,7 @@ class VkRelay:
 
     def _thread_main(self):
         delay = 5
+        failure_started = None
         while not self.stop.is_set():
             cycle_started = time.monotonic()
             try:
@@ -148,6 +151,7 @@ class VkRelay:
                                  asyncio.run(self._browse()))
                     if not got_batch:
                         self.finish_test(False)
+                failure_started = None
                 interval = (self.settings.poll_seconds if self.settings.transport == "http" else
                             self.settings.refresh)
                 delay = max(0.1, interval - (time.monotonic() - cycle_started))
@@ -159,12 +163,20 @@ class VkRelay:
                     delay = max(delay, 60)
                 else:
                     delay = max(delay, 5)
-                # Browser/API/DB exceptions may include signed URLs or credentials.
-                LOGGER.error("VK relay interrupted (%s); retrying", type(exc).__name__)
-                try:
-                    self.alert("interrupted", "Пересылка ВК прервана. Требуется ручная проверка; бот пробует подключиться снова.")
-                except Exception:
-                    pass
+                if failure_started is None:
+                    failure_started = time.monotonic()
+                # VkHttpError contains only fixed descriptions and numeric codes.
+                # Other exceptions may include signed URLs or credentials.
+                transient_http = isinstance(exc, VkHttpError) and self.status == "retrying"
+                if isinstance(exc, VkHttpError):
+                    LOGGER.warning("VK HTTP %s: %s", self.status, exc)
+                else:
+                    LOGGER.error("VK relay interrupted (%s); retrying", type(exc).__name__)
+                if not transient_http or time.monotonic() - failure_started >= HTTP_OUTAGE_NOTICE_SECONDS:
+                    try:
+                        self.alert("interrupted", "Пересылка ВК прервана. Требуется ручная проверка; бот пробует подключиться снова.")
+                    except Exception:
+                        pass
             deadline = time.monotonic() + delay
             while not self.stop.is_set() and time.monotonic() < deadline:
                 if self.test_reply_chat is not None:
