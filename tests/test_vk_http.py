@@ -172,3 +172,55 @@ class HttpWorkerTests(TestCase):
             relay._thread_main()
         self.assertEqual(sent, ["Message 2"])
         self.assertEqual(relay.store.state()[1], 2)
+
+    def test_only_sustained_http_failures_notify_the_group(self):
+        relay, _, sent = self.relay([])
+        now = 1000.0
+        attempts = iter([
+            (0, VkHttpError("Transient error")),
+            (0, None),
+            (0, VkHttpError("New failure")),
+            (20, VkHttpError("Still failing")),
+            (30, VkHttpError("Still failing")),
+            (0, None),
+        ])
+
+        def cycle():
+            nonlocal now
+            attempt = next(attempts, None)
+            if attempt is None:
+                relay.stop.set()
+                return True
+            start_offset, error = attempt
+            now += start_offset
+            if error:
+                raise error
+            return True
+
+        def wait(seconds):
+            nonlocal now
+            now += seconds
+
+        with patch.object(relay, "_http_cycle", side_effect=cycle), \
+             patch.object(relay.stop, "wait", side_effect=wait), \
+             patch("vk_relay.service.time.monotonic", side_effect=lambda: now), \
+             self.assertLogs("vk_relay.service", level="WARNING") as logs:
+            relay._thread_main()
+
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Пересылка ВК прервана", sent[0])
+        self.assertIn("VK HTTP retrying: Transient error", logs.output[0])
+
+    def test_expired_session_still_notifies_immediately(self):
+        relay, _, sent = self.relay([])
+
+        def cycle():
+            relay.stop.set()
+            raise VkSessionExpired("Saved session expired")
+
+        with patch.object(relay, "_http_cycle", side_effect=cycle), \
+             self.assertLogs("vk_relay.service", level="WARNING"):
+            relay._thread_main()
+
+        self.assertEqual(len(sent), 1)
+        self.assertIn("Пересылка ВК прервана", sent[0])
