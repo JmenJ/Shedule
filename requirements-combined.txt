@@ -8,4 +8,8 @@ rsa==4.9.1
 setuptools==82.0.1
 Telethon==1.43.2
 wheel==0.47.0
-yt-dlp[default,deno]==2026.11.23
+yt-dlp==2026.11.23
+brotli
+mutagen
+pycryptodomex
+websockets>=13.0
