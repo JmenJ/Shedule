@@ -1,0 +1,15 @@
+packaging==26.2
+pyaes==1.6.1
+pyasn1==0.6.3
+python-dotenv==1.2.2
+pyTelegramBotAPI>=4.20,<5
+requests>=2.32,<3
+rsa==4.9.1
+setuptools==82.0.1
+Telethon==1.43.2
+wheel==0.47.0
+yt-dlp==2026.11.23
+brotli
+mutagen
+pycryptodomex
+websockets>=13.0
