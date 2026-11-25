@@ -8,4 +8,4 @@ rsa==4.9.1
 setuptools==82.0.1
 Telethon==1.43.2
 wheel==0.47.0
-yt-dlp>=2025.4.9
+yt-dlp[default,deno]==2026.11.23
