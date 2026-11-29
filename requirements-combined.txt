@@ -13,3 +13,4 @@ brotli
 mutagen
 pycryptodomex
 websockets>=13.0
+yandex-music[ynison]==3.2.2
